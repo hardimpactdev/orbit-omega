@@ -519,5 +519,9 @@ pub(crate) mod local {
                 other => panic!("unexpected {other:?}"),
             }
         }
+
+        fn copy_in(&self, _: &str, _: &str, _: &[u8]) -> Result<CmdOutput, String> {
+            unreachable!("the git helpers copy files with `VmpalCommand::Copy`")
+        }
     }
 }

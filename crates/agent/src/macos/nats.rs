@@ -550,19 +550,21 @@ fn dispatch_order_with(
             Ok(output) => ActionResult::success(run_id, output),
             Err(err) => ActionResult::failure(run_id, ActionError::from(err)),
         },
-        action::INSTANCE_TASK_VERIFY => vmpal_result(run_id, ctx, params, |uid, _, params| {
-            vmpal::task_verify(uid, params)
-        }),
-        action::INSTANCE_CHECK => vmpal_result(run_id, ctx, params, |uid, _, params| {
+        action::INSTANCE_TASK_VERIFY => {
+            vmpal_result(run_id, ctx, kind, params, |uid, _, params| {
+                vmpal::task_verify(uid, params)
+            })
+        }
+        action::INSTANCE_CHECK => vmpal_result(run_id, ctx, kind, params, |uid, _, params| {
             vmpal::check(uid, params)
         }),
         action::INSTANCE_TASK_MERGE_BASE => {
-            vmpal_result(run_id, ctx, params, |uid, state_dir, params| {
+            vmpal_result(run_id, ctx, kind, params, |uid, state_dir, params| {
                 vmpal::task_merge_base(uid, state_dir, params)
             })
         }
         action::INSTANCE_TASK_EXPORT => match sink {
-            Some(sink) => vmpal_result(run_id, ctx, params, |uid, _, params| {
+            Some(sink) => vmpal_result(run_id, ctx, kind, params, |uid, _, params| {
                 vmpal::task_export(uid, sink, params)
             }),
             None => ActionResult::failure(

@@ -343,6 +343,15 @@ mod tests {
                 }
                 answer
             }
+
+            fn copy_in(
+                &self,
+                name: &str,
+                guest_path: &str,
+                contents: &[u8],
+            ) -> Result<super::super::lifecycle::CmdOutput, String> {
+                self.0.copy_in(name, guest_path, contents)
+            }
         }
         let guest = LocalGuest::new();
         let base = guest.repository();
