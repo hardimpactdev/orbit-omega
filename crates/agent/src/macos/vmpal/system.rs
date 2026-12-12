@@ -10,6 +10,8 @@ const START_LIMIT: Duration = Duration::from_secs(15 * 60);
 /// A clone copies a VM's disk, copy-on-write when the volume is APFS.
 const CLONE_LIMIT: Duration = Duration::from_secs(10 * 60);
 const QUICK_LIMIT: Duration = Duration::from_secs(2 * 60);
+/// VMPal's own `--timeout` for copying the model environment into a guest.
+const COPY_IN_TIMEOUT: Duration = Duration::from_secs(60);
 const OUTPUT_LIMIT: usize = 4 * 1024 * 1024;
 
 /// Runs `vmpal` as `run_as` (the `primary_user`'s uid under the root daemon) or as this user.
@@ -24,10 +26,14 @@ impl SystemHost {
     }
 }
 
+/// How long past VMPal's own `--timeout` the host waits for the CLI to exit.
+const GRACE: Duration = Duration::from_secs(30);
+
 fn limit(command: &VmpalCommand) -> Duration {
     match command {
         VmpalCommand::Start { .. } => START_LIMIT,
         VmpalCommand::Clone { .. } => CLONE_LIMIT,
+        VmpalCommand::Exec { timeout, .. } | VmpalCommand::Copy { timeout, .. } => *timeout + GRACE,
         _ => QUICK_LIMIT,
     }
 }
@@ -67,10 +73,10 @@ impl Host for SystemHost {
             .ok_or("the staged file path is not UTF-8")?
             .to_owned();
         // `staged` drops after the run on every path, which deletes the host file.
-        self.run(&VmpalCommand::CopyIn {
-            name: name.to_owned(),
-            host_path,
-            guest_path: guest_path.to_owned(),
+        self.run(&VmpalCommand::Copy {
+            from: host_path,
+            to: format!("{name}:{guest_path}"),
+            timeout: COPY_IN_TIMEOUT,
         })
     }
 
@@ -83,6 +89,7 @@ impl Host for SystemHost {
         match run.run() {
             Ok(out) => Ok(CmdOutput {
                 success: out.success(),
+                code: out.code(),
                 stdout: out.stdout_lossy(),
                 stderr: out.stderr_lossy(),
             }),
