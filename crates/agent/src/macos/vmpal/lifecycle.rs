@@ -5,6 +5,7 @@
 //! name, so the template and the clone are names here, never bundle paths.
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 use orbit_proto::ActionError;
 use orbit_proto::instance::{INSTANCE_VM_LIMIT_REACHED, VmTemplate};
@@ -20,6 +21,8 @@ use super::ports::MIN_PORT;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CmdOutput {
     pub(crate) success: bool,
+    /// The exit status; `None` when a signal ended the process.
+    pub(crate) code: Option<i32>,
     pub(crate) stdout: String,
     pub(crate) stderr: String,
 }
@@ -33,6 +36,9 @@ pub(crate) trait Host {
     /// `vmpal cp`. The host stages the bytes in a private file that exists only for the copy.
     fn copy_in(&self, name: &str, guest_path: &str, contents: &[u8]) -> Result<CmdOutput, String>;
 }
+
+/// How long one guest command or file copy of the model-environment delivery may run.
+const DELIVERY_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The guest directory that holds the model environment, relative to the guest account's home.
 const GUEST_MODEL_DIR: &str = ".config/orbit";
@@ -72,7 +78,7 @@ fn failed(phase: &str, detail: impl std::fmt::Display) -> ActionError {
 }
 
 /// What a failed run says, for an error message.
-fn describe(output: &CmdOutput) -> String {
+pub(super) fn describe(output: &CmdOutput) -> String {
     let text = if output.stderr.trim().is_empty() {
         output.stdout.trim()
     } else {
@@ -272,7 +278,9 @@ pub(crate) fn deliver_model_env(
     let name = clone_name(instance_id);
     let guest = |command: &[&str]| VmpalCommand::Exec {
         name: name.clone(),
-        argv: command.iter().map(|part| (*part).to_owned()).collect(),
+        cwd: None,
+        timeout: DELIVERY_TIMEOUT,
+        command: command.iter().map(|part| (*part).to_owned()).collect(),
     };
     checked(host, &guest(&["/bin/mkdir", "-p", GUEST_MODEL_DIR]))?;
     checked(host, &guest(&["/bin/chmod", "0700", GUEST_MODEL_DIR]))?;
@@ -346,6 +354,7 @@ pub(crate) mod fake {
     pub(crate) fn ok(stdout: &str) -> Result<CmdOutput, String> {
         Ok(CmdOutput {
             success: true,
+            code: Some(0),
             stdout: stdout.into(),
             stderr: String::new(),
         })
@@ -354,6 +363,7 @@ pub(crate) mod fake {
     pub(crate) fn exit_error(stderr: &str) -> Result<CmdOutput, String> {
         Ok(CmdOutput {
             success: false,
+            code: Some(1),
             stdout: String::new(),
             stderr: stderr.into(),
         })
@@ -449,7 +459,7 @@ pub(crate) mod fake {
                 VmpalCommand::Configure { .. }
                 | VmpalCommand::Start { .. }
                 | VmpalCommand::Exec { .. }
-                | VmpalCommand::CopyIn { .. } => ok(""),
+                | VmpalCommand::Copy { .. } => ok(""),
             }
         }
 
@@ -464,10 +474,10 @@ pub(crate) mod fake {
                 guest_path.to_owned(),
                 contents.to_vec(),
             ));
-            self.run(&VmpalCommand::CopyIn {
-                name: name.to_owned(),
-                host_path: "<staged>".into(),
-                guest_path: guest_path.to_owned(),
+            self.run(&VmpalCommand::Copy {
+                from: "<staged>".into(),
+                to: format!("{name}:{guest_path}"),
+                timeout: DELIVERY_TIMEOUT,
             })
         }
     }
@@ -696,7 +706,9 @@ mod tests {
         let runs = host.runs.borrow();
         let exec = |command: &[&str]| VmpalCommand::Exec {
             name: "orbit-task-7".into(),
-            argv: command.iter().map(|part| (*part).to_owned()).collect(),
+            cwd: None,
+            timeout: DELIVERY_TIMEOUT,
+            command: command.iter().map(|part| (*part).to_owned()).collect(),
         };
         assert_eq!(runs[0], exec(&["/bin/mkdir", "-p", ".config/orbit"]));
         assert_eq!(runs[1], exec(&["/bin/chmod", "0700", ".config/orbit"]));
